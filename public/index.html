@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#070b10">
+  <meta name="description" content="时序 · 本地定时任务管理台">
+  <title>时序 · 定时任务管理</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <svg class="svg-sprite" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="i-logo" viewBox="0 0 32 32">
+      <circle cx="16" cy="16" r="11"/>
+      <path d="M16 9.4V16l4.4 2.7"/>
+      <circle cx="25.5" cy="8" r="2" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-overview" viewBox="0 0 24 24">
+      <rect x="3" y="3" width="7.5" height="7.5" rx="2"/>
+      <rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/>
+      <rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/>
+      <path d="M17.25 14.2v6.8M13.85 17.6h6.8"/>
+    </symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 7v5l3.2 2"/>
+    </symbol>
+    <symbol id="i-history" viewBox="0 0 24 24">
+      <path d="M3.2 12a8.8 8.8 0 1 0 3-6.7"/>
+      <path d="M3 4v4.2h4.2"/>
+      <path d="M12 7.2v5.1l3 1.8"/>
+    </symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24">
+      <path d="M12 5v14M5 12h14"/>
+    </symbol>
+    <symbol id="i-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="7"/>
+      <path d="M20 20l-3.6-3.6"/>
+    </symbol>
+    <symbol id="i-play" viewBox="0 0 24 24">
+      <path d="M8 5.2v13.6L19.2 12 8 5.2Z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24">
+      <rect x="7" y="5" width="3.4" height="14" rx="1" fill="currentColor" stroke="none"/>
+      <rect x="13.6" y="5" width="3.4" height="14" rx="1" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="i-power" viewBox="0 0 24 24">
+      <path d="M12 3v9"/>
+      <path d="M6.7 6.5a8 8 0 1 0 10.6 0"/>
+    </symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24">
+      <path d="M4 20l4.1-1 10.7-10.7a1.4 1.4 0 0 0 0-2l-1.1-1.1a1.4 1.4 0 0 0-2 0L5 14.9 4 20Z"/>
+      <path d="M13.5 6l3.5 3.5"/>
+    </symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24">
+      <path d="M4 7h16"/>
+      <path d="M9 7V4.5h6V7"/>
+      <path d="M6.5 7l.9 12.5h9.2L17.5 7"/>
+      <path d="M10 11v5M14 11v5"/>
+    </symbol>
+    <symbol id="i-x" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6L6 18"/>
+    </symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24">
+      <rect x="3" y="4" width="18" height="16" rx="2"/>
+      <path d="M7 9l3 3-3 3M12.5 15H17"/>
+    </symbol>
+    <symbol id="i-calendar" viewBox="0 0 24 24">
+      <rect x="3" y="5" width="18" height="16" rx="2"/>
+      <path d="M16 3v4M8 3v4M3 10h18"/>
+    </symbol>
+    <symbol id="i-check" viewBox="0 0 24 24">
+      <path d="M5 12.5l4.5 4.5L19 7"/>
+    </symbol>
+    <symbol id="i-check-circle" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M8 12.3l2.7 2.7 5.3-5.7"/>
+    </symbol>
+    <symbol id="i-x-circle" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M9 9l6 6M15 9l-6 6"/>
+    </symbol>
+    <symbol id="i-alert-triangle" viewBox="0 0 24 24">
+      <path d="M12 3.5L21.5 20h-19L12 3.5Z"/>
+      <path d="M12 9v5M12 17.2v.2"/>
+    </symbol>
+    <symbol id="i-loader" viewBox="0 0 24 24">
+      <path d="M12 3a9 9 0 1 0 9 9"/>
+    </symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24">
+      <rect x="9" y="9" width="11" height="11" rx="2"/>
+      <path d="M5 15V5a2 2 0 0 1 2-2h8"/>
+    </symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 24 24">
+      <path d="M9 5l7 7-7 7"/>
+    </symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 24 24">
+      <path d="M5 9l7 7 7-7"/>
+    </symbol>
+    <symbol id="i-arrow-up-right" viewBox="0 0 24 24">
+      <path d="M7 17L17 7M8 7h9v9"/>
+    </symbol>
+    <symbol id="i-timer" viewBox="0 0 24 24">
+      <circle cx="12" cy="13" r="7.5"/>
+      <path d="M12 9v4l2.6 1.6M9 2.5h6M18.2 6.2l1.3-1.3"/>
+    </symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24">
+      <path d="M3 12h4l2.5-6 4 12 2.5-6h4"/>
+    </symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24">
+      <path d="M13 2.5L4.5 13.5h7l-1 8 8.5-11h-7l1-8Z"/>
+    </symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24">
+      <path d="M12 3l7 2.7v5.6c0 4.5-2.8 7.4-7 9.2-4.2-1.8-7-4.7-7-9.2V5.7L12 3Z"/>
+      <path d="M9 12l2.1 2.1L15.2 10"/>
+    </symbol>
+    <symbol id="i-info" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="9"/>
+      <path d="M12 11v5M12 7.8v.2"/>
+    </symbol>
+  </svg>
+
+  <div class="app-background" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#overview" data-action="view" data-view="overview" aria-label="时序，返回概览">
+        <span class="brand-mark">
+          <svg class="brand-logo" viewBox="0 0 32 32" aria-hidden="true"><use href="#i-logo"></use></svg>
+        </span>
+        <span class="brand-text">
+          <strong>时序</strong>
+          <small>CHRONO</small>
+        </span>
+      </a>
+
+      <nav class="sidebar-nav" aria-label="主导航">
+        <button type="button" class="nav-item is-active" data-action="view" data-view="overview" aria-label="概览">
+          <svg class="icon" aria-hidden="true"><use href="#i-overview"></use></svg>
+          <span class="nav-label">概览</span>
+        </button>
+        <button type="button" class="nav-item" data-action="view" data-view="tasks" aria-label="任务">
+          <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+          <span class="nav-label">任务</span>
+          <span class="nav-badge" id="nav-task-count">0</span>
+        </button>
+        <button type="button" class="nav-item" data-action="view" data-view="runs" aria-label="执行记录">
+          <svg class="icon" aria-hidden="true"><use href="#i-history"></use></svg>
+          <span class="nav-label">执行记录</span>
+          <span class="nav-badge" id="nav-run-count">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="scheduler-card">
+          <div>
+            <span class="scheduler-pulse" id="scheduler-pulse"></span>
+            <span id="scheduler-label">调度器运行中</span>
+          </div>
+          <p><span id="timezone-label">Asia/Shanghai</span> · 每秒巡检</p>
+        </div>
+        <p class="local-note">
+          <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+          <span>本地模式<small>命令以当前服务权限执行</small></span>
+        </p>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="page-heading">
+          <p class="eyebrow" id="page-eyebrow">OVERVIEW</p>
+          <h1 id="page-title">概览</h1>
+          <p class="page-subtitle" id="page-subtitle">调度状态与即将发生的执行</p>
+        </div>
+        <div class="topbar-actions">
+          <div class="server-clock" aria-label="当前时间">
+            <span id="clock-date">--</span>
+            <strong id="clock-time">--:--:--</strong>
+          </div>
+          <button type="button" class="btn btn-primary new-task-btn" data-action="new-task" aria-label="新建任务" title="新建任务">
+            <svg class="icon" aria-hidden="true"><use href="#i-plus"></use></svg>
+            <span class="btn-label">新建任务</span>
+          </button>
+        </div>
+      </header>
+
+      <div id="boot-error" class="banner banner-danger" hidden>
+        <span id="boot-error-text"></span>
+        <button type="button" class="btn btn-small" data-action="retry">重试</button>
+      </div>
+
+      <section id="view-overview" class="view is-active" aria-label="概览">
+        <div id="overview-content"></div>
+      </section>
+
+      <section id="view-tasks" class="view" aria-label="任务" hidden>
+        <div class="section-toolbar">
+          <div class="filter-chips" id="task-filters" role="group" aria-label="筛选任务">
+            <button type="button" class="chip is-active" data-action="task-filter" data-filter="all">全部 <span data-filter-count="all">0</span></button>
+            <button type="button" class="chip" data-action="task-filter" data-filter="active">已启用 <span data-filter-count="active">0</span></button>
+            <button type="button" class="chip" data-action="task-filter" data-filter="paused">已停用 <span data-filter-count="paused">0</span></button>
+            <button type="button" class="chip" data-action="task-filter" data-filter="completed">已完成 <span data-filter-count="completed">0</span></button>
+          </div>
+          <label class="search-field">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <input id="task-search" type="search" placeholder="搜索名称、命令或计划" aria-label="搜索任务" autocomplete="off">
+          </label>
+        </div>
+        <div class="task-table panel">
+          <div class="task-table-head" aria-hidden="true">
+            <span>任务</span>
+            <span>调度计划</span>
+            <span>下次执行</span>
+            <span>上次结果</span>
+            <span class="head-actions">操作</span>
+          </div>
+          <div id="task-list"></div>
+        </div>
+      </section>
+
+      <section id="view-runs" class="view" aria-label="执行记录" hidden>
+        <div class="section-toolbar">
+          <div class="filter-chips" id="run-filters" role="group" aria-label="筛选执行记录">
+            <button type="button" class="chip is-active" data-action="run-filter" data-filter="all">全部 <span data-filter-count="all">0</span></button>
+            <button type="button" class="chip" data-action="run-filter" data-filter="success">成功 <span data-filter-count="success">0</span></button>
+            <button type="button" class="chip" data-action="run-filter" data-filter="failed">失败 <span data-filter-count="failed">0</span></button>
+            <button type="button" class="chip" data-action="run-filter" data-filter="missed">已错过 <span data-filter-count="missed">0</span></button>
+          </div>
+          <label class="search-field">
+            <svg class="icon" aria-hidden="true"><use href="#i-search"></use></svg>
+            <input id="run-search" type="search" placeholder="搜索任务名称" aria-label="搜索执行记录" autocomplete="off">
+          </label>
+        </div>
+        <div class="run-table panel">
+          <div class="run-table-head" aria-hidden="true">
+            <span>任务</span>
+            <span>触发</span>
+            <span>开始时间</span>
+            <span>耗时</span>
+            <span></span>
+          </div>
+          <div id="run-list"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <dialog id="task-dialog" class="modal task-modal" aria-labelledby="task-dialog-title">
+    <form id="task-form" class="modal-form" novalidate>
+      <header class="modal-header">
+        <div>
+          <p class="eyebrow" id="task-dialog-eyebrow">NEW TASK</p>
+          <h2 id="task-dialog-title">新建任务</h2>
+          <p class="modal-subtitle">定义命令与时间，剩下的交给时序。</p>
+        </div>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="关闭表单" title="关闭">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+
+      <div class="modal-body">
+        <div id="task-form-error" class="form-error" role="alert" hidden></div>
+
+        <div class="form-grid">
+          <div class="field field-full">
+            <label for="task-name">任务名称</label>
+            <input id="task-name" name="name" type="text" maxlength="80" placeholder="例如：每日数据备份" autocomplete="off" required>
+          </div>
+          <div class="field field-full">
+            <label for="task-description">描述 <span class="optional">可选</span></label>
+            <input id="task-description" name="description" type="text" maxlength="400" placeholder="简要说明这个任务做什么" autocomplete="off">
+          </div>
+          <div class="field field-full">
+            <label for="task-command">执行命令</label>
+            <textarea id="task-command" name="command" rows="3" maxlength="8000" spellcheck="false" placeholder="例如：node scripts/backup.js" required></textarea>
+            <p class="field-hint">命令由 shell 在本机执行，支持管道与重定向。请只创建你信任的命令。</p>
+          </div>
+        </div>
+
+        <div class="field schedule-mode-field">
+          <span class="field-label">调度方式</span>
+          <div class="segmented" role="group" aria-label="选择调度方式">
+            <button type="button" class="segmented-btn is-active" data-action="schedule-mode" data-mode="cron" aria-pressed="true">
+              <svg class="icon" aria-hidden="true"><use href="#i-calendar"></use></svg>
+              周期计划
+            </button>
+            <button type="button" class="segmented-btn" data-action="schedule-mode" data-mode="once" aria-pressed="false">
+              <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
+              单次执行
+            </button>
+          </div>
+        </div>
+
+        <div id="cron-fields" class="schedule-panel">
+          <div class="field">
+            <span class="field-label">快速模板</span>
+            <div class="preset-chips" id="preset-chips">
+              <button type="button" class="preset-chip" data-action="preset" data-cron="*/5 * * * *">每 5 分钟</button>
+              <button type="button" class="preset-chip" data-action="preset" data-cron="0 * * * *">每小时</button>
+              <button type="button" class="preset-chip" data-action="preset" data-cron="0 9 * * *">每天 09:00</button>
+              <button type="button" class="preset-chip" data-action="preset" data-cron="0 9 * * 1-5">工作日 09:00</button>
+              <button type="button" class="preset-chip" data-action="preset" data-cron="0 9 * * 1">每周一 09:00</button>
+              <button type="button" class="preset-chip" data-action="preset" data-cron="0 0 1 * *">每月 1 日</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="cron-input">Cron 表达式</label>
+            <div class="input-shell">
+              <span class="input-prefix">5 位</span>
+              <input id="cron-input" name="cronExpression" type="text" placeholder="*/5 * * * *" spellcheck="false" autocomplete="off">
+            </div>
+            <div class="cron-legend" aria-hidden="true">
+              <span>分</span><span>时</span><span>日</span><span>月</span><span>周</span>
+            </div>
+            <div id="cron-preview" class="cron-preview">
+              <span class="cron-preview-hint">输入表达式后显示下次执行时间</span>
+            </div>
+            <details class="help-details">
+              <summary>Cron 写法说明</summary>
+              <div class="help-body">
+                <p>五个字段依次为分钟、小时、日期、月份、星期，用空格分隔。</p>
+                <ul>
+                  <li><code>*</code> 任意值</li>
+                  <li><code>*/5</code> 每 5 个单位</li>
+                  <li><code>1-5</code> 范围</li>
+                  <li><code>1,15</code> 列表</li>
+                </ul>
+                <p>星期字段中 0 或 7 表示周日，1–6 表示周一到周六。日期和星期同时指定时，满足任意一个即可触发。</p>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div id="once-fields" class="schedule-panel" hidden>
+          <div class="field">
+            <label for="run-at">执行时间</label>
+            <input id="run-at" name="runAt" type="datetime-local" step="60">
+            <p class="field-hint">按 <span id="form-timezone-label">Asia/Shanghai</span> 时区执行，仅触发一次。</p>
+          </div>
+        </div>
+
+        <details id="advanced-settings" class="advanced-details">
+          <summary>高级设置</summary>
+          <div class="form-grid advanced-grid">
+            <div class="field">
+              <label for="task-cwd">工作目录 <span class="optional">可选</span></label>
+              <input id="task-cwd" name="cwd" type="text" maxlength="500" placeholder="/path/to/project" autocomplete="off">
+              <p class="field-hint">留空则使用服务启动目录。</p>
+            </div>
+            <div class="field">
+              <label for="task-timeout">超时时间（秒）</label>
+              <input id="task-timeout" name="timeoutSec" type="number" min="1" max="86400" step="1" value="300">
+              <p class="field-hint">超过后自动终止命令，默认 300 秒。</p>
+            </div>
+          </div>
+        </details>
+
+        <label class="switch-row" for="task-enabled">
+          <input id="task-enabled" type="checkbox" checked>
+          <span class="switch-control" aria-hidden="true"><i></i></span>
+          <span class="switch-copy">
+            <strong id="task-enabled-label">创建后立即启用</strong>
+            <small>关闭后任务会保存为暂停状态，可稍后手动启用。</small>
+          </span>
+        </label>
+      </div>
+
+      <footer class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-action="close-dialog">取消</button>
+        <button type="submit" class="btn btn-primary" id="task-submit">
+          <span id="task-submit-text">创建任务</span>
+        </button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="task-drawer" class="drawer" data-backdrop-close aria-label="任务详情">
+    <div id="task-drawer-content" class="drawer-content"></div>
+  </dialog>
+
+  <dialog id="run-dialog" class="modal run-modal" data-backdrop-close aria-label="执行详情">
+    <div id="run-dialog-content" class="run-dialog-content"></div>
+  </dialog>
+
+  <dialog id="confirm-dialog" class="modal confirm-modal" data-backdrop-close aria-labelledby="confirm-title">
+    <div class="modal-form">
+      <header class="modal-header">
+        <div>
+          <p class="eyebrow">DELETE TASK</p>
+          <h2 id="confirm-title">删除任务</h2>
+        </div>
+        <button type="button" class="icon-btn" data-action="close-dialog" aria-label="关闭删除确认" title="关闭">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
+        </button>
+      </header>
+      <div class="confirm-body">
+        <div class="confirm-icon">
+          <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg>
+        </div>
+        <p id="confirm-message"></p>
+      </div>
+      <footer class="modal-footer">
+        <button type="button" class="btn btn-ghost" data-action="close-dialog">取消</button>
+        <button type="button" class="btn btn-danger" id="confirm-delete-btn" data-action="confirm-delete">
+          <span id="confirm-delete-text">删除任务</span>
+        </button>
+      </footer>
+    </div>
+  </dialog>
+
+  <div class="toast-root" id="toast-root" aria-live="polite" aria-atomic="false"></div>
+</body>
+</html>
