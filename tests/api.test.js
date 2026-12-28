@@ -14,6 +14,10 @@ async function startTestApp(t) {
   const baseUrl = `http://127.0.0.1:${address.port}`;
 
   t.after(async () => {
+    const deadline = Date.now() + 5000;
+    while (app.scheduler.activeRuns.size > 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
     await app.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
@@ -213,7 +217,11 @@ test('runs a one-time task automatically and disables it afterwards', async (t) 
 
   const run = await waitFor(async () => {
     const result = await call('GET', `/api/runs?taskId=${taskId}`);
-    return result.payload.runs.find((entry) => entry.trigger === 'scheduled') || null;
+    return (
+      result.payload.runs.find(
+        (entry) => entry.trigger === 'scheduled' && entry.status !== 'running',
+      ) || null
+    );
   }, { timeoutMs: 8000 });
   assert.equal(run.status, 'success');
   assert.equal(run.stdout, 'once-ok');
@@ -332,4 +340,118 @@ test('streams task change events over Server-Sent Events', async (t) => {
     controller.abort();
     await readLoop;
   }
+});
+
+function collectSse(response) {
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  const events = [];
+  let buffer = '';
+  const done = (async () => {
+    try {
+      while (true) {
+        const { value, done: streamDone } = await reader.read();
+        if (streamDone) break;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary = buffer.indexOf('\n\n');
+        while (boundary !== -1) {
+          const frame = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          boundary = buffer.indexOf('\n\n');
+          const dataLine = frame.split('\n').find((line) => line.startsWith('data: '));
+          if (dataLine) {
+            try {
+              events.push(JSON.parse(dataLine.slice(6)));
+            } catch {
+              // Ignore malformed frames; tests only inspect JSON events.
+            }
+          }
+        }
+      }
+    } catch {
+      // Closing the fetch reader aborts the read loop.
+    }
+  })();
+  return { events, done };
+}
+
+test('lists a running task, serves partial logs and streams output until completion', async (t) => {
+  const { baseUrl, call } = await startTestApp(t);
+
+  const created = await call('POST', '/api/tasks', {
+    name: '实时输出任务',
+    command: 'printf first; sleep 0.7; printf " second"; sleep 0.7; printf " third"',
+    scheduleType: 'cron',
+    cronExpression: '*/5 * * * *',
+    timeoutSec: 15,
+  });
+  assert.equal(created.response.status, 201);
+  const taskId = created.payload.task.id;
+
+  const started = await call('POST', `/api/tasks/${taskId}/run`);
+  assert.equal(started.response.status, 202);
+  const runId = started.payload.run.runId;
+
+  const activeList = await waitFor(async () => {
+    const result = await call('GET', '/api/runs');
+    const run = result.payload.runs.find((entry) => entry.id === runId);
+    return run?.status === 'running' ? run : null;
+  });
+  assert.equal(activeList.active, true);
+  assert.equal(activeList.taskName, '实时输出任务');
+
+  const snapshot = await call('GET', `/api/runs/${runId}`);
+  assert.equal(snapshot.response.status, 200);
+  assert.equal(snapshot.payload.run.status, 'running');
+  assert.equal(typeof snapshot.payload.run.stdout, 'string');
+
+  const controller = new AbortController();
+  const stream = await fetch(`${baseUrl}/api/runs/${runId}/stream`, {
+    signal: controller.signal,
+  });
+  assert.equal(stream.status, 200);
+  assert.match(stream.headers.get('content-type') || '', /text\/event-stream/);
+  const collected = collectSse(stream);
+
+  try {
+    await waitFor(() => collected.events.some((event) => event.type === 'final'), {
+      timeoutMs: 6000,
+    });
+  } finally {
+    controller.abort();
+    await collected.done;
+  }
+
+  const snapshotEvent = collected.events.find((event) => event.type === 'snapshot');
+  assert.ok(snapshotEvent);
+  assert.equal(snapshotEvent.run.id, runId);
+  assert.equal(snapshotEvent.run.status, 'running');
+
+  const output = collected.events
+    .filter((event) => event.type === 'output' && event.stream === 'stdout')
+    .map((event) => event.chunk)
+    .join('');
+  assert.match(output, /second|third/);
+
+  const finalEvent = collected.events.find((event) => event.type === 'final');
+  assert.equal(finalEvent.run.status, 'success');
+  assert.equal(finalEvent.run.stdout, 'first second third');
+  assert.equal(finalEvent.run.finishedAt !== null, true);
+
+  const finished = await call('GET', `/api/runs/${runId}`);
+  assert.equal(finished.response.status, 200);
+  assert.equal(finished.payload.run.status, 'success');
+
+  const finishedStream = await fetch(`${baseUrl}/api/runs/${runId}/stream`);
+  assert.equal(finishedStream.status, 200);
+  const finishedCollected = collectSse(finishedStream);
+  await finishedCollected.done;
+  assert.equal(finishedCollected.events.some((event) => event.type === 'snapshot'), false);
+  assert.equal(
+    finishedCollected.events.find((event) => event.type === 'final')?.run.status,
+    'success',
+  );
+
+  const listAfter = await call('GET', '/api/runs');
+  assert.equal(listAfter.payload.runs.some((online) => online.id === runId && online.status === 'running'), false);
 });

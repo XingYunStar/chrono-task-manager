@@ -3,6 +3,7 @@
 
   const VIEWS = ['overview', 'tasks', 'runs'];
   const VIEW_STORAGE_KEY = 'chrono:view';
+  const THEME_STORAGE_KEY = 'chrono:theme';
   const PAGE_META = {
     overview: {
       eyebrow: 'OVERVIEW',
@@ -30,6 +31,7 @@
   };
 
   const RUN_STATUS_META = {
+    running: { label: '运行中', tone: 'info', icon: 'loader', spin: true },
     success: { label: '成功', tone: 'success', icon: 'check-circle' },
     failed: { label: '失败', tone: 'danger', icon: 'x-circle' },
     timeout: { label: '超时', tone: 'warning', icon: 'timer' },
@@ -39,6 +41,7 @@
 
   const RUN_FILTER_STATUSES = {
     all: null,
+    running: ['running'],
     success: ['success'],
     failed: ['failed', 'timeout', 'error'],
     missed: ['missed'],
@@ -76,6 +79,7 @@
     submittingDelete: false,
     openTaskId: null,
     openRunId: null,
+    liveRun: null,
     pendingDeleteId: null,
     previewCache: new Map(),
     previewTimer: null,
@@ -134,6 +138,57 @@
 
   function getTimezone() {
     return state.config.timezone || 'Asia/Shanghai';
+  }
+
+  function getTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+  }
+
+  function applyTheme(theme, { persist = false } = {}) {
+    const next = theme === 'light' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    if (persist) {
+      try {
+        window.localStorage.setItem(THEME_STORAGE_KEY, next);
+      } catch {
+        // Storage can be unavailable in private mode; the theme still applies.
+      }
+    }
+
+    const meta = document.getElementById('meta-theme-color');
+    if (meta) meta.setAttribute('content', next === 'light' ? '#edf3f6' : '#070b10');
+
+    if (els.themeToggle) {
+      const label = next === 'light' ? '切换到夜间模式' : '切换到日间模式';
+      els.themeToggle.setAttribute('aria-label', label);
+      els.themeToggle.title = label;
+    }
+    if (els.themeToggleLabel) {
+      els.themeToggleLabel.textContent = next === 'light' ? '夜间' : '日间';
+    }
+  }
+
+  function toggleTheme() {
+    applyTheme(getTheme() === 'light' ? 'dark' : 'light', { persist: true });
+  }
+
+  function watchSystemTheme() {
+    if (typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const handleChange = (event) => {
+      let stored = null;
+      try {
+        stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+      } catch {
+        // Keep following the current browser preference.
+      }
+      if (!stored) applyTheme(event.matches ? 'light' : 'dark');
+    };
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', handleChange);
+    } else if (typeof media.addListener === 'function') {
+      media.addListener(handleChange);
+    }
   }
 
   const formatterCache = new Map();
@@ -328,6 +383,12 @@
     return `${seconds} 秒`;
   }
 
+  function formatLiveDuration(startedAt, reference = new Date()) {
+    const started = toDate(startedAt);
+    if (!started) return '—';
+    return formatDuration(Math.max(0, reference.getTime() - started.getTime()));
+  }
+
   function startOfDayInZone(reference = new Date()) {
     const parts = getDateParts(reference);
     return new Date(localInputToIso(`${parts.year}-${pad2(parts.month)}-${pad2(parts.day)}T00:00`));
@@ -364,6 +425,30 @@
 
   function findRun(id) {
     return state.runs.find((run) => run.id === id) || null;
+  }
+
+  function findRunForDisplay(runId) {
+    const stored = findRun(runId);
+    if (stored) return stored;
+
+    const task = state.tasks.find((item) => item.activeRun?.runId === runId);
+    if (!task || !task.activeRun) return null;
+    return {
+      id: runId,
+      taskId: task.id,
+      taskName: task.name,
+      trigger: task.activeRun.trigger,
+      scheduledFor: task.activeRun.scheduledFor,
+      status: 'running',
+      startedAt: task.activeRun.startedAt,
+      finishedAt: null,
+      durationMs: Math.max(0, Date.now() - Date.parse(task.activeRun.startedAt)),
+      exitCode: null,
+      signal: null,
+      stdout: '',
+      stderr: '',
+      active: true,
+    };
   }
 
   function isFinishedOnce(task) {
@@ -612,9 +697,10 @@
   }
 
   function runCounts() {
-    const counts = { all: state.runs.length, success: 0, failed: 0, missed: 0 };
+    const counts = { all: state.runs.length, running: 0, success: 0, failed: 0, missed: 0 };
     for (const run of state.runs) {
-      if (run.status === 'success') counts.success += 1;
+      if (run.status === 'running') counts.running += 1;
+      else if (run.status === 'success') counts.success += 1;
       else if (run.status === 'missed') counts.missed += 1;
       else counts.failed += 1;
     }
@@ -710,9 +796,13 @@
       const started = Date.parse(run.startedAt);
       return Number.isFinite(started) && started >= dayStart && started < dayEnd;
     });
-    const successCount = todayRuns.filter((run) => run.status === 'success').length;
-    const failedCount = todayRuns.length - successCount;
-    const successRate = todayRuns.length ? Math.round((successCount / todayRuns.length) * 100) : null;
+    const todayRunning = todayRuns.filter((run) => run.status === 'running').length;
+    const todayFinished = todayRuns.filter((run) => run.status !== 'running');
+    const successCount = todayFinished.filter((run) => run.status === 'success').length;
+    const failedCount = todayFinished.length - successCount;
+    const successRate = todayFinished.length
+      ? Math.round((successCount / todayFinished.length) * 100)
+      : null;
     const enabledCount = state.tasks.filter((task) => task.enabled).length;
     const runningCount = state.tasks.filter((task) => task.isRunning).length;
     const upcoming = getUpcomingTasks();
@@ -720,6 +810,8 @@
       successCount,
       failedCount,
       successRate,
+      todayRunning,
+      todayCount: todayFinished.length + todayRunning,
       enabledCount,
       runningCount,
       upcoming,
@@ -738,12 +830,14 @@
     const nextTask = stats.nextTask;
     const upcoming = stats.upcoming.slice(0, 5);
     const recentRuns = state.runs.slice(0, 5);
+    const todayParts = [];
+    if (stats.successRate !== null) todayParts.push(`${stats.successRate}% 成功率`);
+    if (stats.todayRunning > 0) todayParts.push(`${stats.todayRunning} 个运行中`);
+    if (stats.failedCount > 0) todayParts.push(`${stats.failedCount} 次失败`);
     const todayMeta =
-      stats.successRate === null
-        ? '今天还没有执行'
-        : stats.failedCount > 0
-          ? `${stats.successRate}% 成功率 · ${stats.failedCount} 次失败`
-          : `${stats.successRate}% 成功率 · 全部成功`;
+      todayParts.length > 0
+        ? todayParts.join(' · ')
+        : '今天还没有执行';
 
     const statsMarkup = `
       <div class="stats-grid">
@@ -778,7 +872,7 @@
             <span class="stat-icon is-violet">${icon('activity')}</span>
             <span>今日执行</span>
           </div>
-          <div class="stat-value">${stats.successCount + stats.failedCount}</div>
+          <div class="stat-value">${stats.todayCount}</div>
           <p class="stat-meta">${todayMeta}</p>
         </article>
       </div>
@@ -902,15 +996,22 @@
 
   function renderRecentRun(run, now) {
     const meta = resolveRunMeta(run.status);
+    const iconClass = meta.spin ? 'spin' : '';
+    const duration =
+      run.status === 'running'
+        ? `<span data-live-duration="${escapeHtml(run.startedAt)}">${formatLiveDuration(run.startedAt, now)}</span>`
+        : run.status === 'missed'
+          ? '—'
+          : formatDuration(run.durationMs);
     return `
       <button type="button" class="run-compact" data-action="run-open" data-run-id="${escapeHtml(run.id)}">
-        <span class="run-compact-icon tone-${meta.tone}">${icon(meta.icon)}</span>
+        <span class="run-compact-icon tone-${meta.tone}">${icon(meta.icon, iconClass)}</span>
         <span class="run-compact-main">
           <strong>${escapeHtml(run.taskName)}</strong>
           <span>${triggerLabel(run.trigger)} · ${formatAbsolute(run.startedAt, 'short', now)}</span>
         </span>
         <span class="run-compact-meta">
-          ${run.status === 'missed' ? '—' : formatDuration(run.durationMs)}
+          ${duration}
           ${icon('chevron-right')}
         </span>
       </button>
@@ -936,14 +1037,21 @@
       : '<span class="cell-empty">尚未运行</span>';
 
     const actions = [];
-    actions.push(`
-      <button type="button" class="icon-btn" data-action="task-run" data-task-id="${escapeHtml(task.id)}"
-        title="${task.isRunning ? '任务正在运行' : '立即执行'}"
-        aria-label="${task.isRunning ? '任务正在运行' : `立即执行：${escapeHtml(task.name)}`}"
-        ${task.isRunning ? 'disabled' : ''}>
-        ${icon(task.isRunning ? 'loader' : 'play', task.isRunning ? 'spin' : '')}
-      </button>
-    `);
+    if (task.isRunning && task.activeRun?.runId) {
+      actions.push(`
+        <button type="button" class="icon-btn" data-action="run-open" data-run-id="${escapeHtml(task.activeRun.runId)}"
+          title="查看实时日志" aria-label="查看实时日志：${escapeHtml(task.name)}">
+          ${icon('terminal')}
+        </button>
+      `);
+    } else {
+      actions.push(`
+        <button type="button" class="icon-btn" data-action="task-run" data-task-id="${escapeHtml(task.id)}"
+          title="立即执行" aria-label="立即执行：${escapeHtml(task.name)}">
+          ${icon('play')}
+        </button>
+      `);
+    }
     if (canToggleTask(task)) {
       actions.push(`
         <button type="button" class="icon-btn" data-action="task-toggle" data-task-id="${escapeHtml(task.id)}"
@@ -1024,6 +1132,7 @@
   }
 
   function runPreview(run) {
+    if (run.status === 'running') return '正在实时输出，点击查看日志';
     const raw = String(run.stdout || run.stderr || '').replace(/\r/g, '').trim();
     if (!raw) return run.trigger === 'scheduled' ? '由调度器触发' : '由手动触发';
     const line = raw.split('\n').find((entry) => entry.trim()) || raw;
@@ -1032,10 +1141,17 @@
 
   function renderRunRow(run, now) {
     const meta = resolveRunMeta(run.status);
+    const iconClass = meta.spin ? 'spin' : '';
+    const durationLabel =
+      run.status === 'running'
+        ? `<span data-live-duration="${escapeHtml(run.startedAt)}">${formatLiveDuration(run.startedAt, now)}</span>`
+        : run.status === 'missed'
+          ? '—'
+          : formatDuration(run.durationMs);
     return `
-      <button type="button" class="run-row" data-action="run-open" data-run-id="${escapeHtml(run.id)}">
+      <button type="button" class="run-row${run.status === 'running' ? ' is-running' : ''}" data-action="run-open" data-run-id="${escapeHtml(run.id)}">
         <span class="run-task">
-          <span class="run-icon tone-${meta.tone}">${icon(meta.icon)}</span>
+          <span class="run-icon tone-${meta.tone}">${icon(meta.icon, iconClass)}</span>
           <span class="run-task-copy">
             <span class="run-task-name">${escapeHtml(run.taskName)}</span>
             <span class="run-task-sub">${escapeHtml(runPreview(run))}</span>
@@ -1043,7 +1159,7 @@
         </span>
         <span class="trigger-pill run-trigger">${triggerLabel(run.trigger)}</span>
         <span class="run-start" data-absolute="short" data-time="${escapeHtml(run.startedAt)}">${formatAbsolute(run.startedAt, 'short', now)}</span>
-        <span class="run-duration">${run.status === 'missed' ? '—' : formatDuration(run.durationMs)}</span>
+        <span class="run-duration">${durationLabel}</span>
         <span class="run-chevron">${icon('chevron-right')}</span>
       </button>
     `;
@@ -1149,11 +1265,15 @@
             : ''
         }
         <div class="drawer-actions">
-          <button type="button" class="btn btn-primary" data-action="task-run" data-task-id="${escapeHtml(task.id)}"
-            ${task.isRunning ? 'disabled' : ''}>
-            ${icon(task.isRunning ? 'loader' : 'play', task.isRunning ? 'spin' : '')}
-            ${task.isRunning ? '执行中' : '立即执行'}
-          </button>
+          ${
+            task.isRunning && task.activeRun?.runId
+              ? `<button type="button" class="btn btn-primary" data-action="run-open" data-run-id="${escapeHtml(task.activeRun.runId)}">
+                   ${icon('terminal')}实时日志
+                 </button>`
+              : `<button type="button" class="btn btn-primary" data-action="task-run" data-task-id="${escapeHtml(task.id)}">
+                   ${icon('play')}立即执行
+                 </button>`
+          }
           <button type="button" class="btn" data-action="task-edit" data-task-id="${escapeHtml(task.id)}">
             ${icon('pencil')}编辑
           </button>
@@ -1233,20 +1353,28 @@
 
   function renderDrawerRun(run, now) {
     const meta = resolveRunMeta(run.status);
+    const iconClass = meta.spin ? 'spin' : '';
+    const durationLabel =
+      run.status === 'running'
+        ? `<span data-live-duration="${escapeHtml(run.startedAt)}">${formatLiveDuration(run.startedAt, now)}</span>`
+        : run.status === 'missed'
+          ? '—'
+          : formatDuration(run.durationMs);
     return `
       <button type="button" class="drawer-run" data-action="run-open" data-run-id="${escapeHtml(run.id)}">
-        <span class="run-dot tone-${meta.tone}">${icon(meta.icon)}</span>
+        <span class="run-dot tone-${meta.tone}">${icon(meta.icon, iconClass)}</span>
         <span class="drawer-run-main">
           <strong>${meta.label}</strong>
           <span>${triggerLabel(run.trigger)} · ${formatAbsolute(run.startedAt, 'short', now)}</span>
         </span>
-        <span class="drawer-run-meta">${run.status === 'missed' ? '—' : formatDuration(run.durationMs)}</span>
+        <span class="drawer-run-meta">${durationLabel}</span>
       </button>
     `;
   }
 
   function renderRunDialog() {
-    const run = findRun(state.openRunId);
+    const live = state.liveRun && state.liveRun.runId === state.openRunId ? state.liveRun : null;
+    const run = live ? live.run : findRunForDisplay(state.openRunId);
     if (!run) {
       closeModal(els.runDialog);
       return;
@@ -1254,6 +1382,8 @@
 
     const now = new Date();
     const meta = resolveRunMeta(run.status);
+    const running = run.status === 'running';
+    const logsUnavailable = Boolean(live && !live.snapshotLoaded);
     const exitText =
       run.exitCode !== null && run.exitCode !== undefined
         ? String(run.exitCode)
@@ -1262,12 +1392,21 @@
           : '—';
     const stdout = String(run.stdout || '');
     const stderr = String(run.stderr || '');
-    const durationText = run.status === 'missed' ? '—' : formatDuration(run.durationMs);
+    const durationText = running
+      ? `<span data-live-duration="${escapeHtml(run.startedAt)}">${formatLiveDuration(run.startedAt, now)}</span>`
+      : run.status === 'missed'
+        ? '—'
+        : formatDuration(run.durationMs);
+    const stdoutText = stdout || (logsUnavailable ? '正在连接实时日志…' : running ? '等待输出…' : '（无标准输出）');
+    const stderrText = stderr || (logsUnavailable ? '正在连接实时日志…' : running ? '等待错误输出…' : '（无错误输出）');
+    const liveBadge = running
+      ? `<span class="live-badge${logsUnavailable ? ' is-connecting' : ''}"><i></i>${logsUnavailable ? '连接中' : '实时'}</span>`
+      : '';
 
     els.runDialogContent.innerHTML = `
       <div class="run-dialog-header">
         <div>
-          <span class="status-pill tone-${meta.tone}"><i></i>${meta.label}</span>
+          <span class="status-pill${running ? ' is-running' : ''} tone-${meta.tone}"><i></i>${meta.label}</span>
           <h2 class="run-dialog-title">${escapeHtml(run.taskName)}</h2>
           <p class="run-dialog-sub">${triggerLabel(run.trigger)} · ${formatAbsolute(run.startedAt, 'long', now)}</p>
         </div>
@@ -1278,7 +1417,7 @@
       <div class="run-dialog-body">
         <div class="run-summary">
           <div><span>开始时间</span><strong>${formatAbsolute(run.startedAt, 'full', now)}</strong></div>
-          <div><span>结束时间</span><strong>${formatAbsolute(run.finishedAt, 'full', now)}</strong></div>
+          <div><span>结束时间</span><strong>${run.finishedAt ? formatAbsolute(run.finishedAt, 'full', now) : '—'}</strong></div>
           <div><span>耗时</span><strong>${durationText}</strong></div>
           <div><span>退出码</span><strong>${escapeHtml(exitText)}</strong></div>
           <div><span>触发方式</span><strong>${triggerLabel(run.trigger)}</strong></div>
@@ -1286,26 +1425,196 @@
         </div>
         <section class="log-section">
           <div class="log-header">
-            <h3>${icon('terminal')}标准输出</h3>
+            <h3>${icon('terminal')}标准输出${liveBadge}</h3>
             <button type="button" class="text-link" data-action="copy-output" data-run-id="${escapeHtml(run.id)}" data-stream="stdout"
               ${stdout ? '' : 'disabled'}>
               ${icon('copy')}复制
             </button>
           </div>
-          <pre class="log${stdout ? '' : ' is-empty'}">${stdout ? escapeHtml(stdout) : '（无标准输出）'}</pre>
+          <pre class="log${stdout ? '' : ' is-empty'}" data-log-stream="stdout">${escapeHtml(stdoutText)}</pre>
         </section>
         <section class="log-section">
           <div class="log-header">
-            <h3>${icon('alert-triangle')}标准错误</h3>
+            <h3>${icon('alert-triangle')}标准错误${liveBadge}</h3>
             <button type="button" class="text-link" data-action="copy-output" data-run-id="${escapeHtml(run.id)}" data-stream="stderr"
               ${stderr ? '' : 'disabled'}>
               ${icon('copy')}复制
             </button>
           </div>
-          <pre class="log${stderr ? ' is-error' : ' is-empty'}">${stderr ? escapeHtml(stderr) : '（无错误输出）'}</pre>
+          <pre class="log${stderr ? ' is-error' : ' is-empty'}" data-log-stream="stderr">${escapeHtml(stderrText)}</pre>
         </section>
       </div>
     `;
+  }
+
+  function stopLiveTransport(live) {
+    if (!live) return;
+    if (live.source) {
+      try {
+        live.source.close();
+      } catch {
+        // The browser may already have closed the stream.
+      }
+      live.source = null;
+    }
+    if (live.pollTimer) {
+      clearInterval(live.pollTimer);
+      live.pollTimer = null;
+    }
+  }
+
+  function closeLiveRun() {
+    if (!state.liveRun) return;
+    stopLiveTransport(state.liveRun);
+    state.liveRun = null;
+  }
+
+  function captureRunDialogScroll() {
+    const body = els.runDialogContent.querySelector('.run-dialog-body');
+    const logScroll = {};
+    for (const pre of $$('.log[data-log-stream]', els.runDialogContent)) {
+      logScroll[pre.dataset.logStream] = pre.scrollTop;
+    }
+    return { body: body ? body.scrollTop : 0, logs: logScroll };
+  }
+
+  function restoreRunDialogScroll(saved) {
+    if (!saved) return;
+    const body = els.runDialogContent.querySelector('.run-dialog-body');
+    if (body) body.scrollTop = saved.body;
+    for (const pre of $$('.log[data-log-stream]', els.runDialogContent)) {
+      const top = saved.logs[pre.dataset.logStream];
+      if (Number.isFinite(top)) pre.scrollTop = top;
+    }
+  }
+
+  function appendLiveOutput(stream, chunk) {
+    const live = state.liveRun;
+    if (!live || !chunk) return;
+    const key = stream === 'stderr' ? 'stderr' : 'stdout';
+    live.run[key] = String(live.run[key] || '') + String(chunk);
+    live.snapshotLoaded = true;
+
+    const pre = els.runDialogContent.querySelector(`pre[data-log-stream="${key}"]`);
+    if (!pre) return;
+    const nearBottom = pre.scrollHeight - pre.scrollTop - pre.clientHeight < 48;
+    if (pre.classList.contains('is-empty')) pre.textContent = '';
+    pre.classList.remove('is-empty');
+    if (key === 'stderr') pre.classList.add('is-error');
+    pre.textContent += String(chunk);
+    if (nearBottom) pre.scrollTop = pre.scrollHeight;
+
+    const copyButton = els.runDialogContent.querySelector(
+      `[data-action="copy-output"][data-stream="${key}"]`,
+    );
+    if (copyButton) copyButton.disabled = false;
+  }
+
+  function mergeRunIntoState(run) {
+    const index = state.runs.findIndex((entry) => entry.id === run.id);
+    if (index >= 0) {
+      state.runs[index] = run;
+    } else {
+      state.runs.unshift(run);
+    }
+  }
+
+  function finishLiveRun(run) {
+    const live = state.liveRun;
+    if (!live || live.runId !== run.id) return;
+    stopLiveTransport(live);
+    state.liveRun = null;
+    mergeRunIntoState(run);
+    updateChrome();
+    renderCurrentView();
+    syncOpenDialogs();
+  }
+
+  function startLivePolling(runId) {
+    const poll = async () => {
+      const live = state.liveRun;
+      if (!live || live.runId !== runId) return;
+      try {
+        const data = await api(`/api/runs/${encodeURIComponent(runId)}`);
+        if (!state.liveRun || state.liveRun.runId !== runId) return;
+        const run = data.run;
+        if (run.status === 'running') {
+          const saved = captureRunDialogScroll();
+          state.liveRun.run = run;
+          state.liveRun.snapshotLoaded = true;
+          renderRunDialog();
+          restoreRunDialogScroll(saved);
+        } else {
+          finishLiveRun(run);
+        }
+      } catch {
+        // The next interval will try again.
+      }
+    };
+
+    state.liveRun.pollTimer = setInterval(() => {
+      void poll();
+    }, 1000);
+    void poll();
+  }
+
+  function openLiveRun(run) {
+    closeLiveRun();
+    state.openRunId = run.id;
+    state.liveRun = {
+      runId: run.id,
+      run: {
+        ...run,
+        status: 'running',
+        active: true,
+        finishedAt: null,
+        exitCode: null,
+        signal: null,
+        stdout: run.stdout || '',
+        stderr: run.stderr || '',
+      },
+      source: null,
+      pollTimer: null,
+      snapshotLoaded: Boolean(run.stdout || run.stderr),
+    };
+
+    renderRunDialog();
+    openModal(els.runDialog);
+
+    if (typeof window.EventSource === 'undefined') {
+      startLivePolling(run.id);
+      return;
+    }
+
+    const source = new EventSource(`/api/runs/${encodeURIComponent(run.id)}/stream`);
+    state.liveRun.source = source;
+    source.onmessage = (event) => {
+      let payload;
+      try {
+        payload = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+
+      const live = state.liveRun;
+      if (!live || live.runId !== run.id) return;
+
+      if (payload.type === 'snapshot') {
+        const saved = captureRunDialogScroll();
+        live.run = { ...payload.run, active: true };
+        live.snapshotLoaded = true;
+        renderRunDialog();
+        restoreRunDialogScroll(saved);
+      } else if (payload.type === 'output') {
+        appendLiveOutput(payload.stream, payload.chunk);
+      } else if (payload.type === 'final') {
+        finishLiveRun(payload.run);
+      }
+    };
+    source.onerror = () => {
+      // EventSource reconnects automatically. A reconnect receives a fresh
+      // snapshot, so no manual recovery is required here.
+    };
   }
 
   function openTaskDrawer(taskId) {
@@ -1315,8 +1624,24 @@
     openModal(els.taskDrawer);
   }
 
-  function openRunDialog(runId) {
-    if (!findRun(runId)) return;
+  async function openRunDialog(runId) {
+    let run = findRunForDisplay(runId);
+    if (!run) {
+      try {
+        const data = await api(`/api/runs/${encodeURIComponent(runId)}`);
+        run = data.run;
+      } catch {
+        showToast('执行记录不存在', 'error');
+        return;
+      }
+    }
+
+    if (run.status === 'running' || run.active) {
+      openLiveRun(run);
+      return;
+    }
+
+    closeLiveRun();
     state.openRunId = runId;
     renderRunDialog();
     openModal(els.runDialog);
@@ -1334,7 +1659,10 @@
     }
 
     if (els.runDialog.open) {
-      if (!state.openRunId || !findRun(state.openRunId)) {
+      if (state.liveRun && state.liveRun.runId === state.openRunId) {
+        const finished = findRun(state.openRunId);
+        if (finished && finished.status !== 'running') finishLiveRun(finished);
+      } else if (!state.openRunId || !findRunForDisplay(state.openRunId)) {
         closeModal(els.runDialog);
       } else {
         const previousBody = els.runDialogContent.querySelector('.run-dialog-body');
@@ -1716,7 +2044,8 @@
   }
 
   async function copyRunOutput(runId, stream) {
-    const run = findRun(runId);
+    const run =
+      state.liveRun && state.liveRun.runId === runId ? state.liveRun.run : findRun(runId);
     if (!run) return;
     const text = stream === 'stderr' ? run.stderr : run.stdout;
     if (!text) return;
@@ -1816,6 +2145,9 @@
     }
     for (const element of $$('[data-relative]')) {
       element.textContent = formatRelativePast(element.dataset.relative, now);
+    }
+    for (const element of $$('[data-live-duration]')) {
+      element.textContent = formatLiveDuration(element.dataset.liveDuration, now);
     }
     for (const element of $$('[data-time]')) {
       element.textContent = formatAbsolute(element.dataset.time, element.dataset.absolute || 'short', now);
@@ -1986,7 +2318,7 @@
         setRunFilter(element.dataset.filter);
         break;
       case 'run-open':
-        openRunDialog(element.dataset.runId);
+        await openRunDialog(element.dataset.runId);
         break;
       case 'close-dialog':
         closeDialogSafely(element.closest('dialog'));
@@ -2022,6 +2354,9 @@
         break;
       case 'retry':
         await initData();
+        break;
+      case 'toggle-theme':
+        toggleTheme();
         break;
       default:
         break;
@@ -2104,6 +2439,7 @@
       syncBodyScrollLock();
     });
     els.runDialog.addEventListener('close', () => {
+      closeLiveRun();
       state.openRunId = null;
       syncBodyScrollLock();
     });
@@ -2136,6 +2472,8 @@
     els.clockTime = $('#clock-time');
     els.schedulerLabel = $('#scheduler-label');
     els.schedulerPulse = $('#scheduler-pulse');
+    els.themeToggle = $('#theme-toggle');
+    els.themeToggleLabel = $('#theme-toggle-label');
     els.timezoneLabel = $('#timezone-label');
     els.navTaskCount = $('#nav-task-count');
     els.navRunCount = $('#nav-run-count');
@@ -2178,6 +2516,8 @@
   function init() {
     cacheElements();
     state.view = getSavedView();
+    applyTheme(getTheme());
+    watchSystemTheme();
     bindEvents();
     updateChrome();
     renderLoading();

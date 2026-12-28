@@ -59,6 +59,7 @@ export function runCommand({
   timeoutSec = 300,
   env = {},
   maxOutputBytes = MAX_OUTPUT_BYTES,
+  onOutput = null,
 }) {
   return new Promise((resolve) => {
     const startedAt = Date.now();
@@ -101,8 +102,26 @@ export function runCommand({
       return;
     }
 
-    child.stdout.on('data', (chunk) => stdout.append(chunk));
-    child.stderr.on('data', (chunk) => stderr.append(chunk));
+    child.stdout.on('data', (chunk) => {
+      stdout.append(chunk);
+      if (onOutput) {
+        try {
+          onOutput('stdout', chunk);
+        } catch {
+          // A live-log subscriber must never break command execution.
+        }
+      }
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr.append(chunk);
+      if (onOutput) {
+        try {
+          onOutput('stderr', chunk);
+        } catch {
+          // A live-log subscriber must never break command execution.
+        }
+      }
+    });
 
     child.on('error', (error) => {
       finish('error', null, null, `无法启动命令：${error.message}`);

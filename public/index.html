@@ -1,12 +1,13 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#070b10">
+  <meta name="theme-color" content="#070b10" id="meta-theme-color">
   <meta name="description" content="时序 · 本地定时任务管理台">
   <title>时序 · 定时任务管理</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css">
   <script src="/app.js" defer></script>
 </head>
@@ -120,6 +121,13 @@
       <circle cx="12" cy="12" r="9"/>
       <path d="M12 11v5M12 7.8v.2"/>
     </symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24">
+      <circle cx="12" cy="12" r="4"/>
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/>
+    </symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24">
+      <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>
+    </symbol>
   </svg>
 
   <div class="app-background" aria-hidden="true"></div>
@@ -176,6 +184,11 @@
           <p class="page-subtitle" id="page-subtitle">调度状态与即将发生的执行</p>
         </div>
         <div class="topbar-actions">
+          <button type="button" class="theme-toggle" id="theme-toggle" data-action="toggle-theme" aria-label="切换到日间模式" title="切换到日间模式">
+            <svg class="icon theme-icon theme-icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
+            <svg class="icon theme-icon theme-icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
+            <span class="theme-toggle-label" id="theme-toggle-label">日间</span>
+          </button>
           <div class="server-clock" aria-label="当前时间">
             <span id="clock-date">--</span>
             <strong id="clock-time">--:--:--</strong>
@@ -225,6 +238,7 @@
         <div class="section-toolbar">
           <div class="filter-chips" id="run-filters" role="group" aria-label="筛选执行记录">
             <button type="button" class="chip is-active" data-action="run-filter" data-filter="all">全部 <span data-filter-count="all">0</span></button>
+            <button type="button" class="chip" data-action="run-filter" data-filter="running">运行中 <span data-filter-count="running">0</span></button>
             <button type="button" class="chip" data-action="run-filter" data-filter="success">成功 <span data-filter-count="success">0</span></button>
             <button type="button" class="chip" data-action="run-filter" data-filter="failed">失败 <span data-filter-count="failed">0</span></button>
             <button type="button" class="chip" data-action="run-filter" data-filter="missed">已错过 <span data-filter-count="missed">0</span></button>

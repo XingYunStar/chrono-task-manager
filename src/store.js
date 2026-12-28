@@ -91,6 +91,10 @@ export class Store {
     return run;
   }
 
+  getRun(id) {
+    return this.runs.find((run) => run.id === id) || null;
+  }
+
   listRuns({ limit = 100, taskId = null } = {}) {
     const source = taskId
       ? this.runs.filter((run) => run.taskId === taskId)

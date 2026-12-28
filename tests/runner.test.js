@@ -45,3 +45,17 @@ test('truncates oversized output', async () => {
   assert.equal(result.status, 'success');
   assert.equal(result.stdout, 'abc\n[输出已截断]');
 });
+
+test('streams captured chunks through onOutput', async () => {
+  const received = [];
+  const result = await runCommand({
+    command: 'printf hello; printf error >&2',
+    timeoutSec: 5,
+    onOutput(stream, chunk) {
+      received.push([stream, chunk.toString('utf8')]);
+    },
+  });
+  assert.equal(result.status, 'success');
+  assert.equal(received.filter(([stream]) => stream === 'stdout').map(([, text]) => text).join(''), 'hello');
+  assert.equal(received.filter(([stream]) => stream === 'stderr').map(([, text]) => text).join(''), 'error');
+});

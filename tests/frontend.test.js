@@ -33,10 +33,21 @@ test('every icon referenced by the interface has an SVG symbol', () => {
 });
 
 test('the page loads local assets only', () => {
+  assert.match(html, /<script src="\/theme\.js"><\/script>/);
   assert.match(html, /<link rel="stylesheet" href="\/styles\.css">/);
   assert.match(html, /<script src="\/app\.js" defer><\/script>/);
   assert.doesNotMatch(html, /<script[^>]+src="https?:/);
   assert.doesNotMatch(html, /<link[^>]+href="https?:/);
+});
+
+test('the light theme and theme switch are wired', () => {
+  assert.match(script, /THEME_STORAGE_KEY/);
+  assert.match(script, /'toggle-theme'/);
+  assert.match(html, /data-action="toggle-theme"/);
+  assert.match(html, /id="theme-toggle"/);
+  const css = fs.readFileSync(path.join(root, 'public', 'styles.css'), 'utf8');
+  assert.match(css, /html\[data-theme="light"\]/);
+  assert.match(css, /\.theme-icon-moon/);
 });
 
 test('the document has no duplicate ids', () => {

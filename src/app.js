@@ -375,7 +375,17 @@ function normalizeRunFilterLimit(value) {
 export function createApp({ dataDir, now = () => new Date() } = {}) {
   const store = new Store({ dataDir });
   const sseClients = new Set();
+  const runStreams = new Map();
   let heartbeat = null;
+
+  function writeSse(client, payload) {
+    try {
+      client.write(`data: ${JSON.stringify(payload)}\n\n`);
+      return true;
+    } catch {
+      return false;
+    }
+  }
 
   function broadcast(reason, detail = null) {
     const payload = JSON.stringify({
@@ -392,10 +402,55 @@ export function createApp({ dataDir, now = () => new Date() } = {}) {
     }
   }
 
+  function broadcastRunOutput(detail) {
+    if (!detail?.runId) return;
+    const clients = runStreams.get(detail.runId);
+    if (!clients) return;
+
+    const payload = {
+      type: 'output',
+      stream: detail.stream,
+      chunk: detail.chunk,
+    };
+    for (const client of [...clients]) {
+      if (!writeSse(client, payload)) clients.delete(client);
+    }
+    if (clients.size === 0) runStreams.delete(detail.runId);
+  }
+
+  function finishRunStreams(runId, run) {
+    if (!runId) return;
+    const clients = runStreams.get(runId);
+    if (!clients) return;
+
+    for (const client of [...clients]) {
+      if (!client.writableEnded) {
+        if (run) writeSse(client, { type: 'final', run });
+        try {
+          client.end();
+        } catch {
+          // The viewer may already be gone.
+        }
+      }
+    }
+    runStreams.delete(runId);
+  }
+
   const scheduler = new Scheduler({
     store,
     now,
-    onChange: ({ type, detail }) => broadcast(type, detail),
+    onChange: ({ type, detail }) => {
+      if (type === 'run-output') {
+        broadcastRunOutput(detail);
+        return;
+      }
+      if (type === 'run-finished') {
+        finishRunStreams(detail?.runId, detail?.runId ? store.getRun(detail.runId) : null);
+        broadcast(type, detail);
+        return;
+      }
+      broadcast(type, detail);
+    },
   });
 
   function requireTask(id) {
@@ -481,12 +536,64 @@ export function createApp({ dataDir, now = () => new Date() } = {}) {
     }
 
     if (method === 'GET' && pathname === '/api/runs') {
+      const limit = normalizeRunFilterLimit(url.searchParams.get('limit'));
+      const taskId = url.searchParams.get('taskId') || null;
+      const active = scheduler
+        .listActiveRuns({ taskId })
+        .filter((run) => !store.getRun(run.id));
       sendJson(res, 200, {
-        runs: store.listRuns({
-          limit: normalizeRunFilterLimit(url.searchParams.get('limit')),
-          taskId: url.searchParams.get('taskId') || null,
-        }),
+        runs: [
+          ...active,
+          ...store.listRuns({ limit, taskId }),
+        ].slice(0, limit),
       });
+      return;
+    }
+
+    const runStreamRoute = pathname.match(/^\/api\/runs\/([^/]+)\/stream$/);
+    if (method === 'GET' && runStreamRoute) {
+      const runId = runStreamRoute[1];
+      const finished = store.getRun(runId);
+      const active = finished ? null : scheduler.getActiveRunSnapshot(runId);
+      if (!active && !finished) throw new HttpError('执行记录不存在', 404);
+
+      res.writeHead(200, {
+        ...baseHeaders(),
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache, no-transform',
+        Connection: 'keep-alive',
+        'X-Accel-Buffering': 'no',
+      });
+      res.write('retry: 2000\n\n');
+
+      if (!active) {
+        writeSse(res, { type: 'final', run: finished });
+        res.end();
+        return;
+      }
+
+      writeSse(res, { type: 'snapshot', run: active });
+      const clients = runStreams.get(runId) || new Set();
+      clients.add(res);
+      runStreams.set(runId, clients);
+
+      const cleanup = () => {
+        const current = runStreams.get(runId);
+        if (!current) return;
+        current.delete(res);
+        if (current.size === 0) runStreams.delete(runId);
+      };
+      req.on('close', cleanup);
+      res.on('close', cleanup);
+      return;
+    }
+
+    const runRoute = pathname.match(/^\/api\/runs\/([^/]+)$/);
+    if (method === 'GET' && runRoute) {
+      const runId = runRoute[1];
+      const run = store.getRun(runId) || scheduler.getActiveRunSnapshot(runId);
+      if (!run) throw new HttpError('执行记录不存在', 404);
+      sendJson(res, 200, { run });
       return;
     }
 
@@ -668,6 +775,15 @@ export function createApp({ dataDir, now = () => new Date() } = {}) {
         sseClients.delete(client);
       }
     }
+    for (const clients of runStreams.values()) {
+      for (const client of [...clients]) {
+        try {
+          client.write(': heartbeat\n\n');
+        } catch {
+          clients.delete(client);
+        }
+      }
+    }
   }, 20000);
   heartbeat.unref?.();
 
@@ -687,6 +803,16 @@ export function createApp({ dataDir, now = () => new Date() } = {}) {
         }
       }
       sseClients.clear();
+      for (const clients of runStreams.values()) {
+        for (const client of clients) {
+          try {
+            client.end();
+          } catch {
+            // Already gone.
+          }
+        }
+      }
+      runStreams.clear();
       await new Promise((resolve) => {
         server.close(() => resolve());
       });

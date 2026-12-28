@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describeCron, nextCronDate, parseCron } from './cron.js';
+import { LiveLog } from './live-log.js';
 import { runCommand } from './runner.js';
 
 export class SchedulerError extends Error {
@@ -81,6 +82,55 @@ export class Scheduler {
 
   listSerializedTasks() {
     return this.store.listTasks().map((task) => this.serializeTask(task));
+  }
+
+  getActiveRunSnapshot(runId) {
+    for (const [taskId, active] of this.activeRuns) {
+      if (active.runId !== runId) continue;
+      const durationMs = Math.max(0, this.now().getTime() - new Date(active.startedAt).getTime());
+      return {
+        id: active.runId,
+        taskId,
+        taskName: active.taskName,
+        trigger: active.trigger,
+        scheduledFor: active.scheduledFor,
+        status: 'running',
+        startedAt: active.startedAt,
+        finishedAt: null,
+        durationMs,
+        exitCode: null,
+        signal: null,
+        stdout: active.stdout.snapshot(),
+        stderr: active.stderr.snapshot(),
+        active: true,
+      };
+    }
+    return null;
+  }
+
+  listActiveRuns({ taskId: filterTaskId = null } = {}) {
+    const runs = [];
+    const now = this.now();
+    for (const [taskId, active] of this.activeRuns) {
+      if (filterTaskId !== null && taskId !== filterTaskId) continue;
+      runs.push({
+        id: active.runId,
+        taskId,
+        taskName: active.taskName,
+        trigger: active.trigger,
+        scheduledFor: active.scheduledFor,
+        status: 'running',
+        startedAt: active.startedAt,
+        finishedAt: null,
+        durationMs: Math.max(0, now.getTime() - new Date(active.startedAt).getTime()),
+        exitCode: null,
+        signal: null,
+        stdout: '',
+        stderr: '',
+        active: true,
+      });
+    }
+    return runs.sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
   }
 
   emit(type, detail = null) {
@@ -290,6 +340,9 @@ export class Scheduler {
       startedAt: this.now().toISOString(),
       trigger,
       scheduledFor,
+      taskName: task.name,
+      stdout: new LiveLog(),
+      stderr: new LiveLog(),
     };
     this.activeRuns.set(taskId, active);
 
@@ -314,10 +367,35 @@ export class Scheduler {
       });
 
     return {
-      ...active,
+      runId: active.runId,
+      startedAt: active.startedAt,
+      trigger: active.trigger,
+      scheduledFor: active.scheduledFor,
       taskId,
       taskName: task.name,
     };
+  }
+
+  handleOutput(active, taskId, stream, chunk) {
+    const target = stream === 'stderr' ? active.stderr : active.stdout;
+    const result = target.push(chunk);
+    if (result.chunk) {
+      this.emit('run-output', {
+        runId: active.runId,
+        taskId,
+        stream,
+        chunk: result.chunk,
+      });
+    }
+    if (result.truncatedNow) {
+      this.emit('run-output', {
+        runId: active.runId,
+        taskId,
+        stream,
+        chunk: '\n[输出已截断]',
+        truncated: true,
+      });
+    }
   }
 
   async executeTask(taskAtStart, active) {
@@ -328,6 +406,7 @@ export class Scheduler {
         command: taskAtStart.command,
         cwd: taskAtStart.cwd || undefined,
         timeoutSec: taskAtStart.timeoutSec,
+        onOutput: (stream, chunk) => this.handleOutput(active, taskAtStart.id, stream, chunk),
         env: {
           TASK_ID: taskAtStart.id,
           TASK_NAME: taskAtStart.name,
